@@ -1,111 +1,119 @@
 # Personal Document Intelligence
 
-A local, privacy-oriented prototype for extracting text from personal documents and finding relevant passages with document and page references. The application runs in a browser through Streamlit on the user's computer.
+A local-first student project for asking questions across digital and scanned personal-document collections. The app extracts text, retrieves page-level evidence using both keyword and semantic search, and asks a local language model to draft a concise answer with source IDs. Users can inspect every cited passage.
 
-> **Scope:** This is a document extraction and keyword-retrieval project. It does not use a generative AI model, semantic embeddings, or an external AI API. The word “intelligence” describes the document workflow; it is not a claim that this prototype understands documents like a language model.
+## Problem and project focus
 
-## The problem it addresses
+Finding one fact can require opening many PDFs, and scanned pages are not searchable like ordinary text. General-purpose cloud assistants can answer questions but require uploading document contents to a third-party service. This project explores a small local workflow that combines OCR, semantic retrieval, and source-grounded answers while keeping inference on the user's computer.
 
-Finding a fact in a folder of PDFs can mean opening each file and scanning its pages manually. Scanned pages add another obstacle because they contain page images rather than selectable text. This prototype brings basic text extraction, OCR, local indexing, search, and page-level evidence into one small application.
+The project does **not** claim a new retrieval algorithm or that local execution alone guarantees security. Its practical contribution is an integrated and measurable prototype for a low-resource, single-user personal-document workflow. The evaluation compares lexical and semantic/hybrid retrieval, answer evidence and page citation correctness, abstention on unsupported questions, OCR on synthetic scans, and the effect of masking common sensitive patterns on text sent into the local model.
 
-It is designed as a demonstrable student prototype. It is not a replacement for a secure document-management service or for general-purpose AI assistants.
+## What the working app does
 
-## What it can do
+- Accepts multiple PDF, PNG, and JPG uploads (20 MB per file) and detects exact duplicate files.
+- Extracts selectable PDF text; uses Tesseract with Poppler for image-only PDF pages and images.
+- Detects a few common Aadhaar-like, PAN-like, email, and Indian phone-number patterns.
+- Offers masking, skipping, or keeping a flagged document after warning. Masking applies to extracted/indexed text and model context; the original file remains stored locally.
+- Indexes page text in SQLite FTS5 and, when the embedding model is available, stores page vectors in SQLite.
+- Retrieves passages through lexical search and cosine similarity, then combines ranks for hybrid results.
+- Sends the question and retrieved passages to a locally running Ollama chat model. The prompt asks the model to treat document text as untrusted data, answer only from evidence, and use source IDs such as `[S1]`.
+- Shows the generated response alongside its retrieved source file, page number, passage, and similarity score. If models are offline, keyword results remain available without an AI answer.
+- Deletes the stored file, full-text rows, and embedding rows after confirmation.
+- Uses a light interface theme.
 
-- Upload multiple PDF, PNG, and JPG files in one batch (maximum 20 MB per file).
-- Extract selectable text directly from PDFs.
-- Use Tesseract OCR for scanned PDF pages and image files.
-- Keep document metadata, uploaded files, and searchable text locally.
-- Search indexed page text and show matching document names, page numbers, and excerpts.
-- Detect common Aadhaar-like, PAN-like, email, and Indian phone-number patterns. The user can choose to skip a document when a pattern is found.
-- Detect an exact duplicate upload using a SHA-256 file hash.
-- Report per-file upload failures so one bad file does not stop an entire batch.
-- Delete a stored document and its indexed text after a confirmation step.
-- Use a light interface theme.
+## Where the AI is
 
-## How the application works
+The current pipeline uses two actual local models through the Ollama HTTP API:
 
-1. **Upload and validate.** The app checks the file type, basic PDF signature or image validity, 20 MB size limit, and SHA-256 duplicate hash.
-2. **Extract text.** For PDFs it first tries selectable text page by page. If a page has no selectable text, Poppler renders that page and Tesseract reads its English text. Images go directly through Tesseract.
-3. **Check patterns.** Regular expressions look for the listed identifier and contact patterns. These checks are approximate; they do not establish whether a document is safe or whether every personal detail was detected.
-4. **Store and index.** Accepted files are saved under a generated filename in the local `data/files/` folder. SQLite stores document metadata and an FTS5 index of non-empty page text. Original page numbers are kept with the indexed text.
-5. **Search.** Search words are normalized to letters and digits, a small stop-word list is removed, and up to 12 distinct terms are joined with OR. SQLite FTS5 ranks matching pages and returns up to five results.
-6. **Show evidence.** The interface displays the source document, page, and excerpt for each matching result. It does not compose a generated answer.
-7. **Delete.** The app removes the stored file first and then deletes its metadata and full-text index rows. If file removal fails, it reports the error and keeps the database/index rows.
+| Model | Use |
+|---|---|
+| `all-minilm` | Embeds each extracted page and the user's question; cosine similarity retrieves passages with related meaning, including some paraphrases. |
+| `qwen2.5:1.5b` | Generates an answer from the retrieved page passages and is prompted to cite their `[S#]` identifiers. |
 
-## Technology
+Tesseract OCR is a separate recognition engine. SQLite FTS5 provides keyword retrieval. They are useful pipeline components, but neither is described as a language model or semantic understanding. The app displays whether Ollama and each named model are available. A generated answer is not presented when the chat model is unavailable.
 
-| Part | Technology | Role |
-|---|---|---|
-| User interface | Streamlit | Local browser-based application |
-| PDF text extraction | pypdf | Reads selectable PDF text |
-| Image handling | Pillow | Opens and validates uploaded images |
-| OCR interface | pytesseract | Calls the installed Tesseract OCR engine |
-| Scanned PDF rendering | Poppler `pdftoppm` | Converts scanned pages to images for OCR |
-| Metadata and retrieval | SQLite and FTS5 | Stores metadata and performs lexical full-text search |
-| Duplicate detection | Python `hashlib` SHA-256 | Identifies exact byte-for-byte duplicate files |
+This is a small local model setup, so answer quality may be limited. The prompt is a guardrail, not a proof that a generated answer is correct. Always check the displayed evidence and record citation and answer errors during evaluation.
 
-### What “AI” means in this implementation
+## How retrieval-augmented answering works
 
-There is no chat model or generative answer model running. Tesseract is the OCR engine; it recognizes printed characters in images. SQLite FTS5 is lexical keyword retrieval. Neither component reasons about meaning or follows user questions semantically. An honest description is **a local document OCR and evidence-search prototype**, not a complete LLM-based RAG system.
+1. Upload a file and extract its text by page (OCR where required).
+2. Optionally mask detected patterns in the extracted text.
+3. Save the original file locally; store page text and its FTS5 index in SQLite.
+4. If the embedding model is present, compute and store one vector per non-empty page.
+5. Embed the question, rank page vectors by cosine similarity, and merge semantic and keyword rankings.
+6. Pass the question, page number, and top evidence passages to the local answer model; the original filename is not included in its prompt.
+7. Display the answer and the exact retrieved source pages so a person can check it.
 
-## Setup on Windows
+The embedding table is additive: an existing SQLite database is migrated on startup. Documents that predate this feature have only keyword indexes. Re-upload them after the embedding model is installed to enable semantic retrieval for those files.
 
-### Requirements
+## Run on Windows
 
-- Python 3.10 or newer
-- Tesseract OCR with English language data
-- Poppler for Windows, with the folder containing `pdftoppm.exe` added to `PATH`
-- The Python packages listed in `requirements.txt`
+### Python dependencies
 
-### Run
-
-From PowerShell in the project folder:
+Use Python 3.10 or newer in a virtual environment:
 
 ```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-streamlit run app.py
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Open the localhost URL printed by Streamlit. If Tesseract or Poppler was installed while PowerShell was already open, open a new terminal before starting the app so the updated `PATH` is available.
+### Local AI models
 
-## Demonstration and evaluation
+Install [Ollama for Windows](https://ollama.com/download/windows), then open PowerShell and download the models:
 
-The repository's evaluation guide uses fictional PDFs: selectable-text policy and invoice samples, an image-only marksheet, and a synthetic identifier-pattern sample. The recorded smoke run found the expected evidence for 7 of 7 answerable queries within the top five results, returned no evidence for one unsupported query, read the expected GPA and mark from the scanned sample, and passed the sample PII-skip, duplicate, and deletion checks.
+```powershell
+ollama pull all-minilm
+ollama pull qwen2.5:1.5b
+```
 
-These results come from a tiny hand-prepared synthetic set. They are a functional demonstration, not a statistically reliable measure of accuracy, semantic understanding, OCR quality across varied scans, security, or real-world usefulness. The samples contain no real personal information.
+Ollama runs a local API at `http://127.0.0.1:11434`. This project calls its local `/api/embed`, `/api/chat`, and `/api/tags` endpoints using Python's standard library; no Ollama Python package or API key is needed. The Ollama app/server must be running while using AI features. The project does not intentionally call a hosted model API.
 
-## Privacy and security limits
+### OCR dependencies
 
-- Processing is intended to remain on the local machine; the app makes no external AI/API calls.
-- The prototype has no user authentication, access control, or encryption at rest.
-- Pattern detection is not a comprehensive personal-data detector.
-- File deletion and database-row deletion are not a guarantee of forensic or secure erasure from storage media, backups, or database remnants.
-- Do not use real identity, health, financial, or other sensitive documents with this prototype. Use synthetic or redacted samples.
+Install Tesseract OCR with English language data and Poppler for Windows, and make sure `tesseract.exe` and `pdftoppm.exe` are discoverable on `PATH`. The app reports a useful error if scanned-page OCR is unavailable.
 
-## Known limitations
+### Start the app
 
-- Search is lexical. A query must share words with the extracted text; synonyms and paraphrases may not match.
-- Search results provide evidence excerpts rather than synthesized answers.
-- OCR is intended for clear printed English. Handwriting, skew, low resolution, unusual fonts, and complex tables can reduce accuracy.
-- Pattern checks can produce false positives and false negatives.
-- The smoke evaluation is small and not independently annotated.
-- The app has not been designed or assessed as a multi-user or production deployment.
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
 
-## Possible future work
+Open the localhost URL printed by Streamlit. The app uses the light theme in `.streamlit/config.toml`.
 
-If time and evaluation requirements allow, future iterations could add a larger labeled evaluation set, semantic retrieval, an optional locally run answer model with strict evidence citations, OCR confidence and correction support, and stronger access control and storage protection. Those features are not present in this version and would need their own testing and security review.
+## Evaluation
 
-## Project files
+Use only the fictional files in `sample_data/`. Follow [EVALUATION_GUIDE.md](EVALUATION_GUIDE.md) and record new AI results separately from the earlier baseline in [EVALUATION_RESULTS.md](EVALUATION_RESULTS.md). Useful measures include:
 
-- `app.py` — Streamlit interface, upload handling, text extraction, OCR, and result display.
-- `core.py` — SQLite schema, FTS5 indexing/search, pattern checks, duplicate lookup, and deletion logic.
-- `requirements.txt` — Python package dependencies.
-- `.streamlit/config.toml` — Light theme configuration.
-- `sample_data/` — Fictional demonstration PDFs.
-- `EVALUATION_GUIDE.md` and `EVALUATION_RESULTS.md` — Reproducible demo steps and the observed small smoke-test results.
+- Recall@5 for known answer evidence, separately for keyword and semantic/hybrid retrieval.
+- Exact answer correctness and correct cited document/page.
+- Abstention on a question whose answer is absent from the corpus.
+- Detected-pattern leakage into indexed/model text with masking on versus off.
+- OCR recovery on the scanned marksheet, upload error handling, duplicate handling, and deletion from file and index stores.
+- Latency and model availability on the actual evaluation computer.
+
+The old results document records a small keyword/OCR smoke run from 1 December 2026. It is not evidence that the current model pipeline passed; rerun the scenarios and replace the results with observed outcomes before presenting the AI features as evaluated.
+
+## Security and limitations
+
+- “Local” means Ollama inference uses the local machine. This app does not provide authentication, encryption at rest, multi-user separation, or network access controls.
+- Pattern detection covers only a few formats and can miss sensitive information or flag ordinary text. Masking is not comprehensive redaction.
+- Masking affects indexed text and model context. The saved original PDF/image remains available on disk until deleted.
+- Deletion removes the saved file and database rows, but is not forensic erasure from SSDs, backups, or filesystem history.
+- Documents may contain prompt-injection text. Common instruction-override sentences are filtered from model context, source delimiters are neutralized, and numeric claims must appear in cited passages. These checks are heuristic and incomplete; small language models can still be manipulated. The app gives the model no tools or external actions.
+- Similarity thresholds are heuristic, and the answer model can omit facts, misunderstand tables, or cite incorrectly. Inspect the evidence excerpts.
+- OCR is best suited to clear printed English. Handwriting, poor scans, complex layouts, and tables can reduce quality.
+- This is a single-user educational prototype, not a production document-management or security product. Use synthetic/redacted samples for demonstrations.
+
+## Repository files
+
+- `app.py` — Streamlit user interface, file processing, OCR, and RAG flow.
+- `ai_engine.py` — local Ollama model-status, embedding, and chat API client.
+- `core.py` — SQLite schema, FTS5 and vector retrieval, PII pattern checks/masking, and deletion.
+- `requirements.txt` — Python dependencies.
+- `.streamlit/config.toml` — light theme.
+- `sample_data/` — fictional PDFs for the demonstration.
+- `EVALUATION_GUIDE.md`, `EVALUATION_RESULTS.md` — evaluation procedure and recorded observations.
+- `Major_Project_SRS.docx`, synopsis, progress report, and presentations — academic project documents; some may describe earlier plans and should not be treated as proof of current implementation.
 
 ## License
 

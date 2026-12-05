@@ -1,0 +1,47 @@
+%PDF-1.4
+% synthetic sample
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Length 310 >>
+stream
+BT
+/F1 14 Tf
+50 740 Td
+(FICTIONAL PRIVACY AND UTILITY TEST) Tj
+0 -28 Td
+(Account: Demo Record 104) Tj
+0 -28 Td
+(Fake Aadhaar-like number: 1234 5678 9012) Tj
+0 -28 Td
+(Annual premium: INR 12,500) Tj
+0 -28 Td
+(Renewal date: 31 December 2027) Tj
+0 -28 Td
+(All names, identifiers, and values are fictional.) Tj
+ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000028 00000 n 
+0000000077 00000 n 
+0000000134 00000 n 
+0000000260 00000 n 
+0000000330 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+690
+%%EOF
